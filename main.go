@@ -205,8 +205,14 @@ func retrieveLatestData() (string, error) {
 func initApp() error {
 	log.Printf("Initializing %s (version %s)", appName, appVersion)
 	log.Printf("Connecting to MN-CSE: %s:%s", platformURL, platformPort)
+	// Create AE
+	if err := createAE(); err != nil {
+		return err
+	}
+	// Wait briefly to ensure AE is registered
+	time.Sleep(2 * time.Second)
 
-	// Create Container (AE should already exist)
+	// Create Container
 	if err := createContainer(); err != nil {
 		return err
 	}
