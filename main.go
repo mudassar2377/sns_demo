@@ -14,25 +14,24 @@ import (
 
 const (
 	// MN-CSE platform details
-	platformURL  = "http://192.168.40.55"
-	platformPort = "8081"
-	cse_id       = "cse-mn"           // CORRECTED: Use cse-mn instead of id-mn
-	cse_name     = "id-mn"            // CSE Name for URL
-	AE_ID        = "CSmartCar"        // CORRECTED: No 'AE' suffix, just resource ID
-	appID        = "SmartCar"         // Resource name
-	appName      = "N-Smart_Car_Application"
-	appVersion   = "1.0.0"
+	platformURL   = "http://192.168.40.55"
+	platformPort  = "8081"
+	cse_id        = "cse-mn"     // CSE Structured ID
+	cse_name      = "id-mn"      // CSE Name (for some API calls)
+	AE_ID         = "CSmartCar"  // Application Entity ID
+	appID         = "SmartCar"   // Application Resource Name
+	appName       = "N-Smart_Car_Application"
+	appVersion    = "1.0.0"
 	containerName = "SmartCarContainer"
-	adminOriginator = "CAdmin"        // Admin credentials for ACME
 )
 
-// Helper function to make oneM2M requests
+// makeOneM2MRequest creates and sends a oneM2M HTTP request
 func makeOneM2MRequest(method, url, body string, ty int, originator string) (*http.Response, error) {
 	client := &http.Client{Timeout: 10 * time.Second}
 	reqID := uuid.New().String()
 
 	if originator == "" {
-		originator = AE_ID  // Default to AE_ID
+		originator = AE_ID
 	}
 
 	headers := map[string]string{
@@ -55,12 +54,6 @@ func makeOneM2MRequest(method, url, body string, ty int, originator string) (*ht
 		req.Header.Set(key, value)
 	}
 
-	log.Printf("Request: %s %s", method, url)
-	log.Printf("Headers: %+v", headers)
-	if body != "" {
-		log.Printf("Body: %s", body)
-	}
-
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("failed to send request: %v", err)
@@ -69,45 +62,10 @@ func makeOneM2MRequest(method, url, body string, ty int, originator string) (*ht
 	return resp, nil
 }
 
-// Retrieve and display AE details
-func retrieveAE() error {
-	log.Println("Retrieving Application Entity (AE)...")
-	
-	// Try different URL patterns
-	originators := []string{adminOriginator, AE_ID}
-	urlPatterns := []string{
-		fmt.Sprintf("%s:%s/%s/%s", platformURL, platformPort, cse_id, appID),      // cse-mn/SmartCar
-		fmt.Sprintf("%s:%s/%s/%s", platformURL, platformPort, cse_id, AE_ID),      // cse-mn/CSmartCar
-		fmt.Sprintf("%s:%s/%s/%s", platformURL, platformPort, cse_name, AE_ID),    // id-mn/CSmartCar
-		fmt.Sprintf("%s:%s/%s/%s", platformURL, platformPort, cse_name, appID),    // id-mn/SmartCar
-	}
-	
-	for _, orig := range originators {
-		for _, url := range urlPatterns {
-			resp, err := makeOneM2MRequest("GET", url, "", 0, orig)
-			if err != nil {
-				continue
-			}
-			defer resp.Body.Close()
-
-			body, _ := io.ReadAll(resp.Body)
-			log.Printf("GET AE [%s] [orig: %s] - Status: %d", url, orig, resp.StatusCode)
-			
-			if resp.StatusCode == http.StatusOK {
-				log.Printf("✓ Response Body: %s", string(body))
-				log.Println("✓ AE exists and is accessible")
-				return nil
-			}
-		}
-	}
-
-	return fmt.Errorf("AE not found at any path")
-}
-
-// Create AE (if needed)
-func AE_creation() error {
+// createAE creates an Application Entity on the oneM2M platform
+func createAE() error {
 	log.Println("Creating Application Entity (AE)...")
-	
+
 	reqBody := fmt.Sprintf(`{
 		"m2m:ae": {
 			"rn": "%s",
@@ -126,24 +84,22 @@ func AE_creation() error {
 	defer resp.Body.Close()
 
 	body, _ := io.ReadAll(resp.Body)
-	log.Printf("AE Creation Response - Status: %d", resp.StatusCode)
-	log.Printf("Response Body: %s", string(body))
 
 	if resp.StatusCode == http.StatusCreated {
 		log.Println("✓ Application Entity (AE) created successfully")
 		return nil
 	} else if resp.StatusCode == http.StatusConflict || resp.StatusCode == http.StatusForbidden {
 		log.Println("⚠ AE already exists")
-		return nil  // Don't treat this as an error
+		return nil
 	}
-	
+
 	return fmt.Errorf("failed to create AE: status %d, body: %s", resp.StatusCode, string(body))
 }
 
-// Create Container
+// createContainer creates a container under the AE
 func createContainer() error {
 	log.Println("Creating Container...")
-	
+
 	reqBody := fmt.Sprintf(`{
 		"m2m:cnt": {
 			"rn": "%s",
@@ -152,79 +108,53 @@ func createContainer() error {
 		}
 	}`, containerName)
 
-	// Try different URL patterns for container creation
-	urlPatterns := []string{
-		fmt.Sprintf("%s:%s/%s/%s", platformURL, platformPort, cse_id, appID),      // cse-mn/SmartCar
-		fmt.Sprintf("%s:%s/%s/%s", platformURL, platformPort, cse_id, AE_ID),      // cse-mn/CSmartCar
-		fmt.Sprintf("%s:%s/%s/%s", platformURL, platformPort, cse_name, AE_ID),    // id-mn/CSmartCar
-		fmt.Sprintf("%s:%s/%s/%s", platformURL, platformPort, cse_name, appID),    // id-mn/SmartCar
+	url := fmt.Sprintf("%s:%s/%s/%s", platformURL, platformPort, cse_id, appID)
+	resp, err := makeOneM2MRequest("POST", url, reqBody, 3, AE_ID)
+	if err != nil {
+		return fmt.Errorf("request error: %v", err)
+	}
+	defer resp.Body.Close()
+
+	body, _ := io.ReadAll(resp.Body)
+
+	if resp.StatusCode == http.StatusCreated {
+		log.Println("✓ Container created successfully")
+		return nil
+	} else if resp.StatusCode == http.StatusConflict {
+		log.Println("⚠ Container already exists")
+		return nil
 	}
 
-	for i, url := range urlPatterns {
-		log.Printf("Attempt %d: Creating container at: %s", i+1, url)
-		
-		resp, err := makeOneM2MRequest("POST", url, reqBody, 3, AE_ID)
-		if err != nil {
-			log.Printf("✗ Request error: %v", err)
-			continue
-		}
-		defer resp.Body.Close()
-
-		body, _ := io.ReadAll(resp.Body)
-		log.Printf("Container Creation Response - Status: %d", resp.StatusCode)
-		log.Printf("Response Body: %s", string(body))
-
-		if resp.StatusCode == http.StatusCreated {
-			log.Println("✓ Container created successfully!")
-			return nil
-		} else if resp.StatusCode == http.StatusConflict {
-			log.Println("⚠ Container already exists (409 Conflict)")
-			return nil
-		}
-	}
-
-	return fmt.Errorf("failed to create container with all URL patterns")
+	return fmt.Errorf("failed to create container: status %d, body: %s", resp.StatusCode, string(body))
 }
 
-// Retrieve container to verify it exists
+// retrieveContainer retrieves container details
 func retrieveContainer() error {
-	log.Println("Retrieving Container...")
-	
-	// Use the correct path format based on what worked for container creation
-	urls := []string{
-		fmt.Sprintf("%s:%s/%s/%s/%s", platformURL, platformPort, cse_id, appID, containerName),
-		fmt.Sprintf("%s:%s/%s/%s/%s", platformURL, platformPort, cse_name, AE_ID, containerName),
-	}
-	
-	for _, url := range urls {
-		resp, err := makeOneM2MRequest("GET", url, "", 0, AE_ID)
-		if err != nil {
-			continue
-		}
-		defer resp.Body.Close()
+	url := fmt.Sprintf("%s:%s/%s/%s/%s", platformURL, platformPort, cse_id, appID, containerName)
 
-		body, _ := io.ReadAll(resp.Body)
-		
-		if resp.StatusCode == http.StatusOK {
-			log.Printf("GET Container Response - Status: %d", resp.StatusCode)
-			log.Printf("Response Body: %s", string(body))
-			log.Println("✓ Container exists and is accessible")
-			return nil
-		}
+	resp, err := makeOneM2MRequest("GET", url, "", 0, AE_ID)
+	if err != nil {
+		return fmt.Errorf("error retrieving container: %v", err)
+	}
+	defer resp.Body.Close()
+
+	body, _ := io.ReadAll(resp.Body)
+
+	if resp.StatusCode == http.StatusOK {
+		log.Println("✓ Container exists and is accessible")
+		return nil
 	}
 
-	log.Printf("⚠ Could not retrieve container, but it may still exist")
-	return nil  // Don't fail - container creation returned 409 so it exists
+	return fmt.Errorf("container not found: status %d, body: %s", resp.StatusCode, string(body))
 }
 
-// Create a ContentInstance (data) in the container
+// createContentInstance creates a ContentInstance (data) in the container
 func createContentInstance(data string) error {
-	log.Println("Creating ContentInstance...")
-	
-	// Escape the JSON string properly or use a simple string
-	// The 'con' field expects a string, so we need to escape quotes in JSON
+	log.Printf("Creating ContentInstance with data: %s", data)
+
+	// Escape JSON quotes in the content field
 	escapedData := strings.ReplaceAll(data, `"`, `\"`)
-	
+
 	reqBody := fmt.Sprintf(`{
 		"m2m:cin": {
 			"con": "%s",
@@ -233,7 +163,7 @@ func createContentInstance(data string) error {
 	}`, escapedData)
 
 	url := fmt.Sprintf("%s:%s/%s/%s/%s", platformURL, platformPort, cse_id, appID, containerName)
-	
+
 	resp, err := makeOneM2MRequest("POST", url, reqBody, 4, AE_ID)
 	if err != nil {
 		return fmt.Errorf("request error: %v", err)
@@ -241,67 +171,47 @@ func createContentInstance(data string) error {
 	defer resp.Body.Close()
 
 	body, _ := io.ReadAll(resp.Body)
-	log.Printf("ContentInstance Creation Response - Status: %d", resp.StatusCode)
-	log.Printf("Response Body: %s", string(body))
 
 	if resp.StatusCode == http.StatusCreated {
-		log.Println("✓ ContentInstance created successfully!")
+		log.Println("✓ ContentInstance created successfully")
 		return nil
 	}
 
-	return fmt.Errorf("failed to create content instance: status %d", resp.StatusCode)
+	return fmt.Errorf("failed to create content instance: status %d, body: %s", resp.StatusCode, string(body))
 }
 
-// List all children of CSE for debugging
-func listCSEChildren() {
-	log.Println("\n=== Listing CSE Children for Debugging ===")
-	
-	// Try different CSE paths with discovery
-	urls := []string{
-		fmt.Sprintf("%s:%s/%s?fu=1&ty=2", platformURL, platformPort, cse_name),     // id-mn discovery
-		fmt.Sprintf("%s:%s/%s?fu=1&ty=2", platformURL, platformPort, cse_id),       // cse-mn discovery
+// retrieveLatestData retrieves the latest ContentInstance from the container
+func retrieveLatestData() (string, error) {
+	// Use 'la' (latest) to get the most recent ContentInstance
+	url := fmt.Sprintf("%s:%s/%s/%s/%s/la", platformURL, platformPort, cse_id, appID, containerName)
+
+	resp, err := makeOneM2MRequest("GET", url, "", 0, AE_ID)
+	if err != nil {
+		return "", fmt.Errorf("error retrieving data: %v", err)
 	}
-	
-	for _, url := range urls {
-		log.Printf("Discovering AEs at: %s", url)
-		resp, err := makeOneM2MRequest("GET", url, "", 0, adminOriginator)
-		if err != nil {
-			log.Printf("Error: %v", err)
-			continue
-		}
-		defer resp.Body.Close()
-		
-		body, _ := io.ReadAll(resp.Body)
-		log.Printf("Discovery Response - Status: %d", resp.StatusCode)
-		if resp.StatusCode == http.StatusOK {
-			log.Printf("Body: %s", string(body))
-		}
+	defer resp.Body.Close()
+
+	body, _ := io.ReadAll(resp.Body)
+
+	if resp.StatusCode == http.StatusOK {
+		log.Println("✓ Latest data retrieved successfully")
+		return string(body), nil
 	}
-	log.Println("=== End of CSE Children Listing ===\n")
+
+	return "", fmt.Errorf("failed to retrieve data: status %d", resp.StatusCode)
 }
 
+// initApp initializes the application and connects to the oneM2M platform
 func initApp() error {
 	log.Printf("Initializing %s (version %s)", appName, appVersion)
-	log.Printf("Connecting to MN-CSE at %s:%s/%s", platformURL, platformPort, cse_name)
-	log.Printf("Using CSE Structured ID: %s", cse_id)
-	
-	// List what's on the CSE for debugging
-	listCSEChildren()
-	
-	// Try to retrieve AE (optional - just for verification)
-	err := retrieveAE()
-	if err != nil {
-		log.Printf("⚠ Could not retrieve AE (this is normal if it already exists): %v", err)
-		log.Println("Proceeding with container creation anyway...")
-	}
-	
-	// Create Container - this should work even if AE retrieval failed
+	log.Printf("Connecting to MN-CSE: %s:%s", platformURL, platformPort)
+
+	// Create Container (AE should already exist)
 	if err := createContainer(); err != nil {
 		return err
 	}
 
-	// Verify container was created
-	time.Sleep(500 * time.Millisecond)
+	// Verify container
 	if err := retrieveContainer(); err != nil {
 		log.Printf("Warning: Could not verify container: %v", err)
 	}
@@ -312,17 +222,26 @@ func initApp() error {
 
 func main() {
 	log.SetFlags(log.LstdFlags | log.Lshortfile)
-	
+
+	// Initialize the application
 	if err := initApp(); err != nil {
 		log.Fatalf("Failed to initialize application: %v", err)
 		os.Exit(1)
 	}
 
-	// Example: Create a content instance with sample data
-	sampleData := `{"temperature": 25.5, "speed": 60, "fuel": 75}`
-	if err := createContentInstance(sampleData); err != nil {
-		log.Printf("Failed to create content instance: %v", err)
+	// Example: Send telemetry data
+	telemetryData := `{"temperature": 25.5, "speed": 60, "fuel": 75}`
+	if err := createContentInstance(telemetryData); err != nil {
+		log.Printf("Failed to send telemetry: %v", err)
 	}
 
-	log.Println("Application running successfully!")
+	// Example: Retrieve latest data
+	latestData, err := retrieveLatestData()
+	if err != nil {
+		log.Printf("Failed to retrieve latest data: %v", err)
+	} else {
+		log.Printf("Latest data: %s", latestData)
+	}
+
+	log.Println("✓ Application running successfully")
 }
