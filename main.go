@@ -8,6 +8,9 @@ import (
 	"os"
 	"strings"
 	"time"
+	"math/rand"
+	"os/signal"
+	"syscall"
 
 	"github.com/google/uuid"
 )
@@ -228,6 +231,20 @@ func initApp() error {
 
 func main() {
 	log.SetFlags(log.LstdFlags | log.Lshortfile)
+	// Handle graceful shutdown on system kill signals
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
+	go func() {
+		<-sigs
+		latestData, err := retrieveLatestData()
+		if err != nil {
+			log.Printf("Failed to retrieve latest data: %v", err)
+		} else {
+			log.Printf("Latest data: %s", latestData)
+		}
+		log.Println("\nReceived shutdown signal, exiting...")
+		os.Exit(0)
+	}()
 
 	// Initialize the application
 	if err := initApp(); err != nil {
@@ -236,18 +253,19 @@ func main() {
 	}
 
 	// Example: Send telemetry data
-	telemetryData := `{"temperature": 25.5, "speed": 60, "fuel": 75}`
-	if err := createContentInstance(telemetryData); err != nil {
-		log.Printf("Failed to send telemetry: %v", err)
+	speed := []int{60,62,58,65,68}
+	temperature := []float64{25.5, 26.0, 24.8, 25.2, 25.9}
+	fuel := []int{75,74,73,72,71}
+	// For only terminates on system kill signal
+	for {
+		telemetryData := fmt.Sprintf(`{"temperature": %f, "speed": %d, "fuel": %d}`,
+			temperature[rand.Intn(len(temperature))],
+			speed[rand.Intn(len(speed))],
+			fuel[rand.Intn(len(fuel))])
+		if err := createContentInstance(telemetryData); err != nil {
+			log.Printf("Failed to send telemetry: %v", err)
+		}
+		time.Sleep(10 * time.Second)
+		// On system kill signal, the program will exit gracefully
 	}
-
-	// Example: Retrieve latest data
-	latestData, err := retrieveLatestData()
-	if err != nil {
-		log.Printf("Failed to retrieve latest data: %v", err)
-	} else {
-		log.Printf("Latest data: %s", latestData)
-	}
-
-	log.Println("✓ Application running successfully")
 }
