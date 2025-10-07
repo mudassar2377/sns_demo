@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"time"
+	"crypto/tls"
 	"math/rand"
 	"os/signal"
 	"syscall"
@@ -17,20 +18,23 @@ import (
 
 const (
 	// MN-CSE platform details
-	platformURL   = "http://192.168.40.55"
-	platformPort  = "8081"
+	platformURL   = "https://192.168.40.57"
+	platformPort  = "/sbxt8mvfg1/mep1/meep-acme-mn-cse"
 	cse_id        = "cse-mn"     // CSE Structured ID
-	cse_name      = "id-mn"      // CSE Name (for some API calls)
+	cse_name      = "mep-cse-mn"      // CSE Name (for some API calls)
 	AE_ID         = "CSmartCar"  // Application Entity ID
-	appID         = "SmartCar"   // Application Resource Name
-	appName       = "N-Smart_Car_Application"
+	App_Name        = "SmartCar"   // Application Resource Name
+	App_Id       = "N-Smart_Car_Application"
 	appVersion    = "1.0.0"
 	containerName = "SmartCarContainer"
 )
 
 // makeOneM2MRequest creates and sends a oneM2M HTTP request
 func makeOneM2MRequest(method, url, body string, ty int, originator string) (*http.Response, error) {
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := &http.Client{Transport: &http.Transport{
+		TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
+	},
+		Timeout: 10 * time.Second}
 	reqID := uuid.New().String()
 
 	if originator == "" {
@@ -77,9 +81,10 @@ func createAE() error {
 			"lbl": ["Type/SmartCar", "Category/Vehicle"],
 			"srv": ["3"]
 		}
-	}`, appID, appName)
+	}`, App_Name, App_Id)
 
 	url := fmt.Sprintf("%s:%s/%s", platformURL, platformPort, cse_name)
+	log.Println("url (Create AE):", url)
 	resp, err := makeOneM2MRequest("POST", url, reqBody, 2, AE_ID)
 	if err != nil {
 		return err
@@ -111,7 +116,8 @@ func createContainer() error {
 		}
 	}`, containerName)
 
-	url := fmt.Sprintf("%s:%s/%s/%s", platformURL, platformPort, cse_id, appID)
+	url := fmt.Sprintf("%s:%s/%s/%s", platformURL, platformPort, cse_name, App_Name)
+	log.Println("url (Create Container):", url)
 	resp, err := makeOneM2MRequest("POST", url, reqBody, 3, AE_ID)
 	if err != nil {
 		return fmt.Errorf("request error: %v", err)
@@ -133,7 +139,7 @@ func createContainer() error {
 
 // retrieveContainer retrieves container details
 func retrieveContainer() error {
-	url := fmt.Sprintf("%s:%s/%s/%s/%s", platformURL, platformPort, cse_id, appID, containerName)
+	url := fmt.Sprintf("%s:%s/%s/%s/%s", platformURL, platformPort, cse_name, App_Name, containerName)
 
 	resp, err := makeOneM2MRequest("GET", url, "", 0, AE_ID)
 	if err != nil {
@@ -165,7 +171,7 @@ func createContentInstance(data string) error {
 		}
 	}`, escapedData)
 
-	url := fmt.Sprintf("%s:%s/%s/%s/%s", platformURL, platformPort, cse_id, appID, containerName)
+	url := fmt.Sprintf("%s:%s/%s/%s/%s", platformURL, platformPort, cse_name, App_Name, containerName)
 
 	resp, err := makeOneM2MRequest("POST", url, reqBody, 4, AE_ID)
 	if err != nil {
@@ -186,7 +192,7 @@ func createContentInstance(data string) error {
 // retrieveLatestData retrieves the latest ContentInstance from the container
 func retrieveLatestData() (string, error) {
 	// Use 'la' (latest) to get the most recent ContentInstance
-	url := fmt.Sprintf("%s:%s/%s/%s/%s/la", platformURL, platformPort, cse_id, appID, containerName)
+	url := fmt.Sprintf("%s:%s/%s/%s/%s/la", platformURL, platformPort, cse_id, App_Name, containerName)
 
 	resp, err := makeOneM2MRequest("GET", url, "", 0, AE_ID)
 	if err != nil {
@@ -206,7 +212,7 @@ func retrieveLatestData() (string, error) {
 
 // initApp initializes the application and connects to the oneM2M platform
 func initApp() error {
-	log.Printf("Initializing %s (version %s)", appName, appVersion)
+	log.Printf("Initializing %s (version %s)", App_Id, appVersion)
 	log.Printf("Connecting to MN-CSE: %s:%s", platformURL, platformPort)
 	// Create AE
 	if err := createAE(); err != nil {
