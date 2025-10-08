@@ -63,6 +63,9 @@ func main() {
 		} else {
 			log.Printf("Latest data: %s", latestData)
 		}
+		if err := onem2m.DeregisterAE(platformURL, platformPort, cse_name, App_Name, AE_ID); err != nil {
+			log.Printf("Failed to deregister AE: %v", err)
+		}
 		log.Println("\nReceived shutdown signal, exiting...")
 		os.Exit(0)
 	}()
