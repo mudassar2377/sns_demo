@@ -1,14 +1,16 @@
 package main
 
 import (
+	mec "estimed_demo/MEC"
+	model "estimed_demo/Model"
+	onem2m "estimed_demo/oneM2M"
 	"fmt"
 	"log"
-	"os"
-	"time"
 	"math/rand"
+	"os"
 	"os/signal"
 	"syscall"
-	"estimed_demo/oneM2M"
+	"time"
 )
 
 const (
@@ -16,18 +18,37 @@ const (
 	platformURL   = "https://192.168.40.57"
 	platformPort  = "/sbxt8mvfg1/mep1/meep-acme-mn-cse"
 	cse_id        = "cse-mn"     // CSE Structured ID
-	cse_name      = "mep-cse-mn"      // CSE Name (for some API calls)
+	cse_name      = "mep-cse-mn" // CSE Name (for some API calls)
 	AE_ID         = "CSmartCar"  // Application Entity ID
-	App_Name        = "SmartCar"   // Application Resource Name
-	App_Id       = "N-Smart_Car_Application"
+	App_Name      = "SmartCar"   // Application Resource Name
+	App_Id        = "N-Smart_Car_Application"
 	appVersion    = "1.0.0"
 	containerName = "SmartCarContainer"
-)
 
+	// MEC platform details
+	sandbox_name = "sbxt8mvfg1"
+)
 
 // initApp initializes the application and connects to the oneM2M platform
 func initApp() error {
 	log.Printf("Initializing %s (version %s)", App_Id, appVersion)
+	log.Println("Obtaining MEC App Instance ID...")
+
+	// Get MEC App Instance ID
+	req_body := model.NewAppInstance(App_Name, "mep1")
+	// payload, err := json.Marshal(req_body)
+	// if err != nil {
+	// return fmt.Errorf("failed to marshal MEC app instance payload: %v", err)
+	// }
+
+	resp, err := mec.CreateMECApp(platformURL, "443", sandbox_name, req_body)
+	if err != nil {
+		return fmt.Errorf("failed to create MEC app instance: %v", err)
+	}
+
+	log.Println(resp)
+	log.Println("✓ MEC App Instance created successfully")
+	
 	log.Printf("Connecting to MN-CSE: %s:%s", platformURL, platformPort)
 	// Create AE
 	if err := onem2m.CreateAE(platformURL, platformPort, cse_name, App_Name, App_Id, AE_ID); err != nil {
@@ -77,9 +98,9 @@ func main() {
 	}
 
 	// Example: Send telemetry data
-	speed := []int{60,62,58,65,68}
+	speed := []int{60, 62, 58, 65, 68}
 	temperature := []float64{25.5, 26.0, 24.8, 25.2, 25.9}
-	fuel := []int{75,74,73,72,71}
+	fuel := []int{75, 74, 73, 72, 71}
 	// For only terminates on system kill signal
 	for {
 		telemetryData := fmt.Sprintf(`{"temperature": %f, "speed": %d, "fuel": %d}`,

@@ -1,5 +1,5 @@
 module estimed_demo
 
-go 1.24.5
+go 1.17
 
 require github.com/google/uuid v1.6.0 // indirect
