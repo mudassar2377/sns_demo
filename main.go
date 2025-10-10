@@ -1,6 +1,7 @@
 package main
 
 import (
+	// "encoding/json"
 	mec "estimed_demo/MEC"
 	model "estimed_demo/Model"
 	onem2m "estimed_demo/oneM2M"
@@ -36,19 +37,29 @@ func initApp() error {
 
 	// Get MEC App Instance ID
 	req_body := model.NewAppInstance(App_Name, "mep1")
-	// payload, err := json.Marshal(req_body)
-	// if err != nil {
-	// return fmt.Errorf("failed to marshal MEC app instance payload: %v", err)
-	// }
-
 	resp, err := mec.CreateMECApp(platformURL, "443", sandbox_name, req_body)
 	if err != nil {
 		return fmt.Errorf("failed to create MEC app instance: %v", err)
 	}
-
-	log.Println(resp)
+	log.Printf("MEC App Instance Response: %v", resp)
 	log.Println("✓ MEC App Instance created successfully")
+	app_instance_id, ok := resp["id"].(string)
+	if !ok {
+		return fmt.Errorf("failed to extract app_instance_id from response")
+	}
+	log.Printf("MEC App Instance ID: %s", app_instance_id)
 	
+	// Wait briefly to ensure MEC app instance is created
+	time.Sleep(2 * time.Second)
+	
+	// Confirm MEC App is READY
+	_, err = mec.ConfirmMECAppReady(platformURL, "443", sandbox_name, "mep1", app_instance_id)
+	if err != nil {
+		return fmt.Errorf("failed to confirm MEC app ready: %v", err)
+	}
+	log.Println("✓ MEC App is in READY state")
+	
+	// Initialize oneM2M Application Entity (AE)
 	log.Printf("Connecting to MN-CSE: %s:%s", platformURL, platformPort)
 	// Create AE
 	if err := onem2m.CreateAE(platformURL, platformPort, cse_name, App_Name, App_Id, AE_ID); err != nil {
